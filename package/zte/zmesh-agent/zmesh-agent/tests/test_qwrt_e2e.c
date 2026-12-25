@@ -416,6 +416,18 @@ static void test_e2e_live_l2_and_udp_dual_mode(void)
 		assert(ac && ac->len >= 1U && ac->val[0] == 3U); /* 3 BSSes with STAs */
 	}
 
+#ifndef ZMESH_NO_WSC
+	/* 3b. The first controller falls silent: only then may zmeshd take over its pin */
+	{
+		assert(zmesh_1905_build_autocfg_resp(g_ctrl_cmdu, sizeof(g_ctrl_cmdu), &clen,
+						     29U, ZMESH_1905_BAND_5G, NULL) == ZMESH_OK);
+		assert(zmesh_agent_handle_cmdu(ag, zmeshd_mac, g_ctrl_cmdu, clen,
+					       NULL, 0U, NULL) == ZMESH_ERR_AUTH);
+		assert(memcmp(ag->controller_mac, std_ctrl_mac, 6U) == 0);
+		zmesh_agent_tick(ag, zmesh_mono_ms() + ZMESH_AGENT_CTRL_PIN_TIMEOUT_MS + 1000ULL);
+	}
+#endif
+
 	/* 4. Live UDP "ZM19" ZMesh-Ext v1 upgrade + co-bundled EXT_2PC_CTRL(PREPARE) + EXT_INTENT_DELTA */
 	{
 		struct zmesh_ext_caps_msg zcaps;
@@ -435,6 +447,7 @@ static void test_e2e_live_l2_and_udp_dual_mode(void)
 		ctrl_send_udp(udp_sv[1], zmeshd_mac, g_ctrl_cmdu, clen);
 		assert(agent_pump_udp_once(ag, net));
 		assert(ag->proto_mode == ZMESH_PROTO_MODE_ZMESH_EXT);
+		assert(memcmp(ag->controller_mac, zmeshd_mac, 6U) == 0);
 
 		memset(&prep, 0, sizeof(prep));
 		prep.tx_id        = 501U;
@@ -565,6 +578,65 @@ static void test_e2e_live_l2_and_udp_dual_mode(void)
 
 		zmesh_agent_tick(ag, zmesh_mono_ms() + 1500ULL);
 		assert(strstr(read_rel("/tmp/cmd.log"), "cfg80211tool ath0 delmac aa:bb:cc:dd:ee:01") != NULL);
+	}
+
+	/* 5b. Split-band band_mask isolation on QWRT: 5G-only intent must not clobber 2.4G */
+	{
+		struct zmesh_intent_ir in5g;
+		char log_buf[128] = "";
+
+		memset(&in5g, 0, sizeof(in5g));
+		in5g.tx_id = 77U;
+		in5g.band_mask = 0x02U; /* 5G only */
+		(void)snprintf(in5g.ssid, sizeof(in5g.ssid), "QWRT-5G-Split");
+		(void)snprintf(in5g.passphrase, sizeof(in5g.passphrase), "SplitPass5G!");
+		in5g.akm_mask = ZMESH_AKM_PSK2_SAE;
+		in5g.roam_11k = true;
+		in5g.roam_11v = true;
+		assert(zmesh_agent_apply_intent(ag, &in5g, log_buf, sizeof(log_buf)) == ZMESH_OK);
+		assert(zmesh_agent_confirm_2pc(ag, 77U, log_buf, sizeof(log_buf)) == ZMESH_OK);
+		/* ath0 (5G) gets QWRT-5G-Split, ath1 (2.4G) retains previous SSID */
+		assert(strstr(read_rel("/var/run/hostapd-ath0.conf"), "ssid=QWRT-5G-Split") != NULL);
+		assert(strstr(read_rel("/var/run/hostapd-ath1.conf"), "ssid=QWRT-5G-Split") == NULL);
+
+		/* 6G-only intent on 2.4G+5G twin returns ZMESH_ERR_NOENT without arming deadman */
+		in5g.tx_id = 78U;
+		in5g.band_mask = 0x04U; /* 6G only */
+		assert(zmesh_agent_apply_intent(ag, &in5g, log_buf, sizeof(log_buf)) == ZMESH_ERR_NOENT);
+	}
+
+	/* 5c. The same config again, for whatever bands it comes, leaves Wi-Fi alone */
+	{
+		static const struct { uint8_t bands; const char *ssid; bool skip; } step[] = {
+			{ 0x01U, "QWRT-2G-Split", false }, { 0x02U, "QWRT-5G-Split", true },
+			{ 0x01U, "QWRT-2G-Split", true },  { 0x02U, "QWRT-5G-Split", true },
+			{ 0x03U, "QWRT-Both", false },     { 0x01U, "QWRT-Both", true },
+			{ 0x02U, "QWRT-Both", true },      { 0x03U, "QWRT-Both", true },
+			{ 0x02U, "QWRT-5G-Split", false }, { 0x03U, "QWRT-Both", false },
+			{ 0x00U, "QWRT-All", false },      { 0x03U, "QWRT-All", true },
+			{ 0x00U, "QWRT-All", true },
+		};
+		struct zmesh_intent_ir in;
+		char log_buf[128];
+		size_t i;
+
+		memset(&in, 0, sizeof(in));
+		(void)snprintf(in.passphrase, sizeof(in.passphrase), "SplitPass5G!");
+		in.akm_mask = ZMESH_AKM_PSK2_SAE;
+		in.roam_11k = true;
+		in.roam_11v = true;
+		for (i = 0U; i < sizeof(step) / sizeof(step[0]); ++i) {
+			in.tx_id = 80U + (uint32_t)i;
+			in.band_mask = step[i].bands;
+			(void)snprintf(in.ssid, sizeof(in.ssid), "%s", step[i].ssid);
+			write_rel("/tmp/cmd.log", "", 0644);
+			log_buf[0] = '\0';
+			assert(zmesh_agent_apply_intent(ag, &in, log_buf, sizeof(log_buf)) == ZMESH_OK);
+			assert((strstr(log_buf, "idempotent skip") != NULL) == step[i].skip);
+			/* telemetry may read; wds is only set when a config is applied */
+			assert((strstr(read_rel("/tmp/cmd.log"), " wds 1") == NULL) == step[i].skip);
+			assert(zmesh_agent_confirm_2pc(ag, in.tx_id, log_buf, sizeof(log_buf)) == ZMESH_OK);
+		}
 	}
 
 	/* 6. Atomic status.json dump verification */

@@ -280,8 +280,16 @@ resolve_wan_dev() {
 	cfg_dev="$(uci -q get zte_iptv.main.wan_dev 2>/dev/null || true)"
 	if [ -n "${cfg_dev}" ] && [ "${cfg_dev}" != "auto" ]; then
 		cfg_dev="${cfg_dev%%.*}"
-		printf '%s' "${cfg_dev}"
-		return 0
+		# Goes into netdev names, the nft rules and sysfs paths
+		case "${cfg_dev}" in
+		''|*[!A-Za-z0-9_-]*)
+			logger -t zte-iptv -p daemon.err "zte_iptv.main.wan_dev '${cfg_dev}' is not a device name, using auto" 2>/dev/null || true
+			;;
+		*)
+			printf '%s' "${cfg_dev}"
+			return 0
+			;;
+		esac
 	fi
 	pon_dev="$(find_pon_netdev 2>/dev/null || true)"
 	if [ -n "${pon_dev}" ]; then
@@ -637,7 +645,9 @@ populate_ipoe_dhcp_options() {
 	raw_sendopts="$(uci -q -d "${NL}" get zte_iptv.main.sendopts 2>/dev/null || true)"
 	if [ -n "${raw_sendopts}" ]; then
 		printf '%s\n' "${raw_sendopts}" | while IFS= read -r sopt; do
-			[ -n "${sopt}" ] && uci add_list "network.${net_sec}.sendopts=${sopt}"
+			if [ -n "${sopt}" ]; then
+				uci add_list "network.${net_sec}.sendopts=${sopt}"
+			fi
 		done
 	fi
 }
@@ -692,7 +702,9 @@ configure_iptv_wan_proto() {
 		uci set "network.${sec}.proto=static"
 		uci set "network.${sec}.ipaddr=${st_ip}"
 		uci set "network.${sec}.netmask=${st_mask}"
-		[ -n "${st_gw}" ] && uci set "network.${sec}.gateway=${st_gw}"
+		if [ -n "${st_gw}" ]; then
+			uci set "network.${sec}.gateway=${st_gw}"
+		fi
 	elif [ "${auth_type}" = "pppoe" ]; then
 		p_user="$(uci -q get zte_iptv.main.pppoe_user 2>/dev/null || true)"
 		p_pass="$(uci -q get zte_iptv.main.pppoe_pass 2>/dev/null || true)"
@@ -702,8 +714,12 @@ configure_iptv_wan_proto() {
 		uci set "network.${sec}.username=${p_user}"
 		uci set "network.${sec}.password=${p_pass}"
 		uci set "network.${sec}.keepalive=5 5"
-		[ -n "${p_svc}" ] && uci set "network.${sec}.service=${p_svc}"
-		[ -n "${p_mtu}" ] && uci set "network.${sec}.mtu=${p_mtu}"
+		if [ -n "${p_svc}" ]; then
+			uci set "network.${sec}.service=${p_svc}"
+		fi
+		if [ -n "${p_mtu}" ]; then
+			uci set "network.${sec}.mtu=${p_mtu}"
+		fi
 	else
 		uci set "network.${sec}.proto=dhcp"
 		uci set "network.${sec}.classlessroute=1"
@@ -768,6 +784,13 @@ reload_system_services() {
 	reload_companion_daemons
 }
 
+# Dual-VLAN br-iptv: mcast <-> unicast VLAN drop rules (or the isolate=1
+# fallback), in place before netifd builds the bridge
+sync_mcast_iso() {
+	[ -x /usr/libexec/zte-iptv-mcast-iso ] || return 0
+	/usr/libexec/zte-iptv-mcast-iso sync >/dev/null 2>&1 9>&- || true
+}
+
 teardown_and_restore() {
 	local br_sec full_pool saved_specs old_tbl restored="" need_restore=0 ports_restored=0 net_ok=0
 	br_sec="$(find_br_lan_section || true)"
@@ -794,6 +817,7 @@ teardown_and_restore() {
 	fi
 	uci -q commit dhcp 2>/dev/null || true
 	uci -q commit firewall 2>/dev/null || true
+	sync_mcast_iso
 
 	if [ "${need_restore}" -eq 0 ] || { [ "${ports_restored}" -eq 1 ] && [ "${net_ok}" -eq 1 ]; }; then
 		uci -q delete zte_iptv.main._pulled_ports 2>/dev/null || true
@@ -1052,6 +1076,7 @@ apply_config() {
 	uci set "network.zte_iptv_wan_dev.ifname=${wan_dev}"
 	uci set "network.zte_iptv_wan_dev.vid=${vlan_id}"
 	uci set "network.zte_iptv_wan_dev.name=${wan_subif}"
+	uci set network.zte_iptv_wan_dev.mtu='1500'
 	uci set network.zte_iptv_wan_dev.rpfilter='0'
 	uci set network.zte_iptv_wan_dev.ipv6='0'
 	# Only set MAC onto pon.<VID> when pon.<VID> itself carries router L3/PPPoE dial (never in pure L2 bridge)
@@ -1067,6 +1092,7 @@ apply_config() {
 		uci set "network.zte_iptv_mcast_dev.ifname=${wan_dev}"
 		uci set "network.zte_iptv_mcast_dev.vid=${mcast_vlan}"
 		uci set "network.zte_iptv_mcast_dev.name=${mcast_subif}"
+		uci set network.zte_iptv_mcast_dev.mtu='1500'
 		uci set network.zte_iptv_mcast_dev.rpfilter='0'
 		uci set network.zte_iptv_mcast_dev.ipv6='0'
 		configure_8021q_pcp zte_iptv_mcast_dev "${mcast_prio}"
@@ -1098,8 +1124,11 @@ apply_config() {
 		uci add_list "network.zte_iptv_br.ports=${wan_subif}"
 		if [ -n "${mcast_subif}" ]; then
 			uci add_list "network.zte_iptv_br.ports=${mcast_subif}"
-			uci set network.zte_iptv_wan_dev.isolate='1'
-			uci set network.zte_iptv_mcast_dev.isolate='1'
+			# No isolate=1 here: BR_ISOLATED on a PON VLAN port makes the
+			# NPU L2 bridge discovery reject br-iptv (pon_port_invalid), so
+			# all IPTV traffic would stay on the CPU. zte-iptv-mcast-iso
+			# drops mcast <-> unicast VLAN in nftables instead. learning=0
+			# + unicast_flood=0 mark the mcast port for the kernel.
 			uci set network.zte_iptv_mcast_dev.learning='0'
 			uci set network.zte_iptv_mcast_dev.unicast_flood='0'
 		fi
@@ -1278,6 +1307,7 @@ apply_config() {
 	uci commit network
 	uci commit dhcp
 	uci commit firewall
+	sync_mcast_iso
 
 	if [ "${mode}" != "ipoe_bridge" ] || [ "${bridge_ipoe}" = "1" ]; then
 		seed_runtime_table_guard "${table_id}" "${mode}" "${lan_cidr}" "${lan_ip}" "${wan_subif}" "${auth_type}"
@@ -1329,7 +1359,7 @@ apply_config() {
 		seed_runtime_table_guard "${table_id}" "${mode}" "${lan_cidr}" "${lan_ip}" "${wan_subif}" "${auth_type}"
 	fi
 
-	for tok in default "${wan_subif}" "${mcast_subif}" br-iptv; do
+	for tok in "${wan_subif}" "${mcast_subif}" br-iptv; do
 		[ -n "${tok}" ] && [ -w "/proc/sys/net/ipv4/conf/${tok}/rp_filter" ] && \
 			echo 0 > "/proc/sys/net/ipv4/conf/${tok}/rp_filter" 2>/dev/null || true
 	done
@@ -1528,7 +1558,7 @@ emit_status_json() {
 		opt60_prev="$(build_option60_payload_hex 2>/dev/null || true)"
 		opt60_act="$(get_active_opt60_hex 2>/dev/null || true)"
 		[ -n "${opt60_act}" ] || opt60_act="${opt60_prev}"
-		ubus_wan="$(ubus -S call network.interface.zte_iptv_wan status 2>/dev/null || true)"
+		ubus_wan="$(ubus -t 2 -S call network.interface.zte_iptv_wan status 2>/dev/null || true)"
 		if [ -n "${ubus_wan}" ] && [ -r /usr/share/libubox/jshn.sh ]; then
 			tmp_ubus="/tmp/.zte-iptv-ubus.$$"
 			(

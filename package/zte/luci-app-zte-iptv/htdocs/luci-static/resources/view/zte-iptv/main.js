@@ -900,7 +900,7 @@ return view.extend({
 				bridgeDesc += ' + ' + (st.wan_dev || 'pon') + '.' + st.mcast_vlan;
 			ipoeMainText = bridgeDesc;
 			ipoeSubNodes = [
-				E('div', {}, _('二层透明桥接 (proto=none)，双 VLAN 已自动开启端口环路隔离 (isolate=1)')),
+				E('div', {}, _('二层透明桥接 (proto=none)，双 VLAN 时组播与单播 VLAN 之间由 nftables 网桥规则互相隔离，单播仍由 NPU 硬件转发')),
 				E('div', {}, _('下挂机顶盒以自身物理 MAC 直连完成 Option 60 / Option 125 认证'))
 			];
 		} else {
@@ -1029,16 +1029,16 @@ return view.extend({
 			E('div', { 'class': 'ziptv-grid' }, [
 				E('div', { 'class': 'ziptv-tile' }, [
 					E('div', { 'class': 'ziptv-tile-label' }, _('上游组播入站接口 (VIF #0)')),
-					E('div', { 'class': 'ziptv-tile-main' }, omc.running ? (d.uplink || '-') : (omc.uplink_cfg || 'auto')),
+					E('div', { 'class': 'ziptv-tile-main' }, [ String(omc.running ? (d.uplink || '-') : (omc.uplink_cfg || 'auto')) ]),
 					E('div', { 'class': 'ziptv-tile-sub' },
 						_('严格隔离公网 WAN，自动支持独立组播 VLAN · 在线：%s').format(fmtDuration(d.uptime)))
 				]),
 				E('div', { 'class': 'ziptv-tile' }, [
 					E('div', { 'class': 'ziptv-tile-label' }, _('下游组播分发网桥')),
-					E('div', { 'class': 'ziptv-tile-main' },
+					E('div', { 'class': 'ziptv-tile-main' }, [ String(
 						omc.running && Array.isArray(d.downlinks) && d.downlinks.length
 							? d.downlinks.join(', ')
-							: ((omc.downlink_cfg || []).join(', ') || 'lan')),
+							: ((omc.downlink_cfg || []).join(', ') || 'lan')) ]),
 					E('div', { 'class': 'ziptv-tile-sub' },
 						_('IGMPv%d + 快速离组：%s · 自动拦截 239.255.255.250 SSDP 泄漏').format(
 							d.igmp_version || 2, d.quickleave ? _('开启') : _('关闭')))
@@ -1506,7 +1506,7 @@ return view.extend({
 		ui.showModal(_('确认停用专网桥连并归还端口'), [
 			E('p', {}, _('停用后将执行完全可逆清理：')),
 			E('ul', { 'style': 'margin:6px 0 14px 20px;line-height:1.6;' }, [
-				E('li', {}, _('将端口 [%s] 100%% 归还至主网桥 br-lan（完整保留 VLAN 后缀）；').format(portHint)),
+				E('li', {}, [ _('将端口 [%s] 100%% 归还至主网桥 br-lan（完整保留 VLAN 后缀）；').format(portHint) ]),
 				E('li', {}, _('移除独立网桥 br-iptv、pon.<VLAN> 子接口、策略路由表与全部 zte_iptv_* 配置段；')),
 				E('li', {}, _('绝不污染用户原有的 lan / wan 网络设置。'))
 			]),
@@ -1533,7 +1533,7 @@ return view.extend({
 							self.busyAction = false;
 							var restored = (res && Array.isArray(res.restored_ports) && res.restored_ports.length)
 								? res.restored_ports.join(', ') : _('无需迁移（端口已在 br-lan）');
-							ui.addTimeLimitedNotification(null, E('p', _('已停用专网桥连，端口归还结果：%s。').format(restored)), 3500, 'notice');
+							ui.addTimeLimitedNotification(null, E('p', {}, [ _('已停用专网桥连，端口归还结果：%s。').format(restored) ]), 3500, 'notice');
 							uci.unload('zte_iptv');
 							return Promise.all([
 								uci.load('zte_iptv'),
@@ -1619,7 +1619,7 @@ return view.extend({
 		o.rmempty = true;
 
 		o = s.taboption('basic', form.Value, 'mcast_vlan', _('独立组播 VLAN ID（可选）'),
-			_('双 VLAN 地区（如单播 VLAN 45 + 独立组播 VLAN 85/4000）在此填入组播 VLAN；桥接模式下会自动将双 VLAN 同时接入 br-iptv 并开启 isolate=1 防环。'));
+			_('双 VLAN 地区（如单播 VLAN 45 + 独立组播 VLAN 85/4000）在此填入组播 VLAN；桥接模式下会自动将双 VLAN 同时接入 br-iptv，两个 VLAN 之间用 nftables 网桥规则防环（不用 isolate=1，以免整个网桥退出 NPU 硬件转发）。'));
 		o.datatype = 'range(1,4094)';
 		o.validate = makeVlanValidator(self, true);
 		o.placeholder = _('留空表示单 VLAN 混合承载');

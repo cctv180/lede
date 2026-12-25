@@ -29,6 +29,17 @@ extern "C" {
 #define ZMESH_AGENT_MAX_BACKENDS   16U
 #define ZMESH_AGENT_MAX_ACL_BLOCKS 16U
 
+/*
+ * Controller pin lifetime: a pinned controller not heard for this long no
+ * longer blocks another one. 3 x the 60 s IEEE 1905.1 topology discovery
+ * period, the slowest periodic frame a controller has to send (zmeshd: 10 s
+ * discovery, 30 s topology query).
+ */
+#define ZMESH_AGENT_CTRL_PIN_TIMEOUT_MS 180000ULL
+
+/* How long a configured agent asks its own controller for the config again */
+#define ZMESH_AGENT_CONFIG_DUE_MS       120000ULL
+
 struct zmesh_acl_block_slot {
 	bool     active;
 	uint8_t  sta_mac[6];
@@ -64,12 +75,19 @@ struct zmesh_agent_backend_ops {
 						 char *uplink_if, size_t if_sz);
 	zmesh_err_t (*probe_ports)(struct zmesh_port_ir *ports, size_t max_ports,
 				   size_t *count_out);
+	zmesh_err_t (*sync_neighbors)(const struct zmesh_nr_entry_ir *entries,
+				      size_t count, char *log_buf, size_t log_sz);
 };
 
 struct zmesh_agent_ctx {
 	uint8_t                               al_mac[6];
 	uint8_t                               controller_mac[6];
 	bool                                  controller_pinned;
+	bool                                  controller_pin_stale; /* another MAC may take over */
+	uint64_t                              controller_seen_ms;   /* last frame from controller_mac */
+	bool                                  controller_new;       /* took over, no config from it yet */
+	bool                                  config_due;           /* our config may be old, ask again */
+	uint64_t                              config_due_ms;        /* since when */
 	bool                                  configured;
 	bool                                  verbose;
 	char                                  lan_bridge[16];
@@ -99,6 +117,8 @@ struct zmesh_agent_ctx {
 	uint16_t                              mid_seq;
 	uint64_t                              boot_ms;
 	struct zmesh_intent_ir                current_intent;
+	struct zmesh_intent_ir                band_intents[3];
+	bool                                  band_intent_valid[3];
 
 	/* 2PC Dead-Man's Switch & WSC inflight state */
 	bool                                  pending_2pc_armed;
@@ -108,17 +128,24 @@ struct zmesh_agent_ctx {
 	uint64_t                              wsc_inflight_until_ms;
 	struct zmesh_tlv_index                rx_tlvs;
 	struct zmesh_acl_block_slot           acl_blocks[ZMESH_AGENT_MAX_ACL_BLOCKS];
+	struct zmesh_nr_entry_ir              rx_nr_entries[ZMESH_MAX_NR_ENTRIES];
+	size_t                                rx_nr_count;
 	char                                  last_log[160];
 
 #ifndef ZMESH_NO_WSC
 	struct zmesh_wsc_session              wsc;
 #endif
+	/* Wireless backhaul settings of the last M2 (none: mode wired) */
+	bool                                  backhaul_capable;
+	bool                                  backhaul_new;
+	struct zmesh_wsc_backhaul             backhaul;
 	uint64_t                              rx_frames;
 	uint64_t                              tx_frames;
 	uint64_t                              wsc_completed;
 	uint64_t                              ext_upgrades;
 	uint64_t                              intents_applied;
 	uint64_t                              btms_dispatched;
+	uint64_t                              nr_syncs_applied;
 	uint64_t                              rollbacks_run;
 	uint64_t                              commits_run;
 };
@@ -153,9 +180,20 @@ zmesh_err_t zmesh_agent_dispatch_btm(struct zmesh_agent_ctx *ag,
 zmesh_err_t zmesh_agent_flush_sta(struct zmesh_agent_ctx *ag,
 				  const uint8_t sta_mac[6], const char *old_ifname,
 				  char *log_buf, size_t log_sz);
+zmesh_err_t zmesh_agent_sync_neighbors(struct zmesh_agent_ctx *ag,
+				       const struct zmesh_nr_entry_ir *entries,
+				       size_t count, char *log_buf, size_t log_sz);
 zmesh_err_t zmesh_agent_rollback(struct zmesh_agent_ctx *ag, uint32_t tx_id,
 				 char *log_buf, size_t log_sz);
 void        zmesh_agent_tick(struct zmesh_agent_ctx *ag, uint64_t now_ms);
+/* Let the next AP-Autoconfig Response/Renew replace the pinned controller */
+void        zmesh_agent_expire_controller_pin(struct zmesh_agent_ctx *ag);
+/* No longer an agent (yield): expire the pin and forget that we are configured */
+void        zmesh_agent_release_controller(struct zmesh_agent_ctx *ag);
+/* Whether to send AP-Autoconfig Search: no config yet, not from this controller, or maybe old */
+bool        zmesh_agent_needs_search(const struct zmesh_agent_ctx *ag);
+/* The same, but not while an M1 waits for its M2 */
+bool        zmesh_agent_search_due(const struct zmesh_agent_ctx *ag, uint64_t now_ms);
 
 /* Dual-mode EasyMesh R2 + ZMesh-Ext v1 wire protocol engine */
 uint32_t    zmesh_agent_local_ext_caps(const struct zmesh_agent_ctx *ag);
