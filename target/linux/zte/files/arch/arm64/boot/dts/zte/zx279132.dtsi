@@ -679,7 +679,7 @@
 			resets = <&local_reset ZX279133_LOCAL_RESET_UNI_SERDES_RX>,
 				 <&local_reset ZX279133_LOCAL_RESET_UNI_SERDES_TX>;
 			reset-names = "rx", "tx";
-			#phy-cells = <0>;
+			#phy-cells = <1>;
 			status = "disabled";
 		};
 
@@ -710,7 +710,7 @@
 				      "woe1-wclk", "mac-wclk";
 			pcs-handle = <&xpcs1>;
 			zte,lan-pcs-handle = <&xpcs0>;
-			phys = <&pon_serdes>, <&uni_serdes>;
+			phys = <&pon_serdes>, <&uni_serdes 0>;
 			phy-names = "serdes", "lan-serdes";
 			zte,pon-route = <&pon_route>;
 			zte,idm-cci = <&idm_cci>;
@@ -779,7 +779,7 @@
 			msi-parent = <&msi0>;
 			bus-range = <0x00 0xff>;
 			num-lanes = <1>;
-			max-link-speed = <1>;
+			max-link-speed = <2>;
 			reg = <0x0 0x15200000 0x0 0x2000>,
 			      <0x0 0x15206000 0x0 0x1000>,
 			      <0x0 0x1f000000 0x0 0x400000>,

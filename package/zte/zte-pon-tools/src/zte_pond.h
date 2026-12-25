@@ -9,6 +9,8 @@
 #include <sys/types.h>
 #include <linux/zte_pon.h>
 
+#include "fttr_event.h"
+
 #ifndef ZTE_PON_IOC_GET_DIAG_SNAP
 #define ZTE_PON_DIAG_SNAP_VERSION	1U
 #define ZTE_PON_DIAG_SCALAR_COUNT	176U
@@ -206,12 +208,17 @@ uint64_t zte_mono_ms(void);
 bool zte_hex_to_bytes(const char *hex, uint8_t *out, size_t out_len);
 void zte_bytes_to_hex(const uint8_t *in, size_t in_len, char *out, bool upper);
 bool zte_parse_sn_8b(const char *s, uint8_t sn8[8]);
+void zte_format_sn_8b(const uint8_t sn8[8], char *out, size_t out_sz);
 bool zte_parse_mac_str(const char *s, uint8_t mac[6]);
 bool zte_is_calib_lock_active(void);
 bool zte_bosa_calib_status_ok(const char *status);
 bool zte_bosa_is_calibrated(int bus);
 int zte_find_pon_i2c_bus(void);
 int zte_find_gpon_i2c_bus(void);
+bool zte_has_dual_bob_optics(void);
+uint8_t zte_default_pon_mode(void);
+bool zte_has_aux_bob_epon(void);
+bool zte_mode_uses_aux_bob(int mode);
 int zte_detect_active_pon_mode(const char *pon_cfg_path);
 int zte_find_active_pon_i2c_bus(int mode_hint);
 bool zte_read_bosa_ddm_raw(int bus_override, uint8_t a2_60[10], int *bus_out);
@@ -248,6 +255,8 @@ int zte_load_factory_info(struct zte_factory_info *out, bool force_refresh);
 int zte_find_mtd_dev(const char *part_name, char *dev_out, size_t dev_sz,
 		     char *idx_out, size_t idx_sz);
 bool zte_mtd_has_jffs2(const char *mtd_dev);
+bool zte_mtd_jffs2_is_clean(const char *part_name);
+int zte_stage_jffs2_calib(const char *part_name, const char *stage_dir);
 uint8_t *zte_extract_jffs2_buf(const uint8_t *buf, size_t len,
 			       const char *target_name, size_t *out_size);
 int zte_stage_concat_jffs2_calib(const char *part_a, const char *part_b,
@@ -280,10 +289,47 @@ enum zte_mcast_gem {
 	ZTE_MCAST_GEM_OFF	= 2, /* never apply it */
 };
 
+enum zte_mgmt_vlan {
+	ZTE_MGMT_VLAN_AUTO	= 0, /* only behind a ZWRT FTTR master, with fttr_slave on */
+	ZTE_MGMT_VLAN_OFF	= 1, /* never */
+	ZTE_MGMT_VLAN_ANY	= 2, /* any OLT's IP host provisioning */
+};
+
+enum zte_mgmt_mode {
+	ZTE_MGMT_NONE		= 0,
+	ZTE_MGMT_DHCP		= 1,
+	ZTE_MGMT_STATIC		= 2,
+};
+
+/* Management host the OLT provisioned: ME 134 + ME 47 tp_type 4 + ME 84 */
+struct zte_mgmt_state {
+	uint8_t mode; /* enum zte_mgmt_mode */
+	bool trusted; /* ZWRT FTTR master and fttr_slave on: ssh/LuCI open on the host */
+	uint16_t vid;
+	uint16_t iphost_eid;
+	uint8_t ip[4];
+	uint8_t mask[4];
+	uint8_t gw[4];
+};
+
 /* Unified UCI configuration (/etc/config/pon + legacy fallback) */
 struct zte_uci_cfg {
 	bool enabled;
 	bool enabled_set;
+	char enabled_raw[24]; /* raw pon.main.enabled ("" when absent) */
+	/*
+	 * SN provenance, diagnostics only (raw values, never masked):
+	 * sn_source is where sn_bytes (OMCI serial, enh-sec PSK) came from:
+	 * "uci", "factory", "mac-derived" or "vendor-only" (no MAC found,
+	 * suffix 00000000). sn_rejected holds a configured SN that did not
+	 * parse, sn_rejected_from says whether it came from "uci" or
+	 * "factory". sn_omci is sn_bytes in text form.
+	 */
+	char sn_source[16];
+	char sn_rejected[20];
+	char sn_rejected_from[16];
+	char sn_omci[20];
+	uint8_t led_los; /* 0 = always/on (default), 1 = auto, 2 = off */
 	uint8_t pon_mode;
 	char mode_str[24];
 	char netdev[16];
@@ -328,6 +374,14 @@ struct zte_uci_cfg {
 	uint8_t mcast_gem; /* enum zte_mcast_gem */
 	bool olt_time; /* set the clock from the OLT */
 	bool olt_time_utc; /* interpret OLT Synchronize Time as UTC */
+	uint8_t mgmt_vlan; /* enum zte_mgmt_vlan, pon.main.mgmt_vlan */
+	/* The LOID reported to a ZWRT FTTR master instead of the carrier one
+	 * (pon.main.fttr_loid / fttr_loid_password). Only with fttr_slave on:
+	 * the OLT-G equipment ID alone is set by whoever runs the OLT.
+	 */
+	bool fttr_slave;
+	char fttr_loid[28];
+	char fttr_loid_passwd[16];
 };
 
 const char *zte_get_net_cfg_path(void);
@@ -442,6 +496,17 @@ struct zte_oam_ctc_port {
 	uint8_t group_num_max;
 };
 
+/* Time for the Reboot response to leave before the link goes down */
+#define ZTE_OLT_REBOOT_DELAY_MS		500ULL
+/* An OLT which keeps asking must not keep the line down (OMCI + OAM) */
+#define ZTE_OLT_REBOOT_MAX		3U
+#define ZTE_OLT_REBOOT_WINDOW_MS	(10ULL * 60ULL * 1000ULL)
+
+struct zte_olt_reboot_guard {
+	uint64_t since_ms;	/* first Reboot of the current window */
+	unsigned int count;
+};
+
 struct zte_pond_ctx {
 	struct zte_factory_info fac;
 	struct zte_uci_cfg cfg;
@@ -463,6 +528,7 @@ struct zte_pond_ctx {
 	bool epon_reg_mac_valid;
 	uint8_t epon_reg_mac[6];
 	uint8_t local_mac[6];
+	bool local_mac_live; /* local_mac read from the PON netdev */
 
 	uint32_t last_state_seq;
 	uint8_t last_onu_state;
@@ -504,8 +570,14 @@ struct zte_pond_ctx {
 	char olt_vendor_id[8];
 	char olt_equipment_id[24];
 	char olt_version[18];
+	/* The OLT set OLT-G equipment ID "ZWRT-FTTR" since the ONU entered O5.
+	 * Unlike olt_equipment_id it survives the OLT's own MIB reset.
+	 */
+	bool olt_is_zwrt_fttr;
 	int auth_status; /* -1=unreported, 0=init, 1=ok, 2=loid_err, 3=pwd_err, 4=conflict */
 	bool auth_status_dirty;
+	/* Last FTTR link event reported (fttr_event.c) */
+	struct zte_fttr_event_state fttr_evt;
 
 	/* ME 332 Enhanced Security Control */
 	enum zte_enh_row_mode esc_active_mode;
@@ -538,6 +610,19 @@ struct zte_pond_ctx {
 	uint8_t mcast_vid_cnt;
 	uint16_t igmp_vids[16];
 	uint8_t igmp_vid_cnt;
+
+	/* Management VLAN host, run through /usr/libexec/zte-pon-mgmt */
+	struct zte_mgmt_state mgmt_want;
+	struct zte_mgmt_state mgmt_applied;
+	bool mgmt_applied_valid;
+	bool mgmt_dirty;
+	pid_t mgmt_pid;
+	uint64_t mgmt_none_since_ms;
+	uint64_t mgmt_retry_ms;
+	uint64_t next_mgmt_sync_ms;
+	uint64_t next_mgmt_addr_ms;
+	uint64_t mgmt_reassert_ms; /* next repeat of an unchanged "up" */
+	uint16_t mgmt_report_eid; /* ME 134 whose attrs 9..11 we filled, 0 = none */
 
 	/* EPON OAM state */
 	bool oam_remote_seen;
@@ -589,6 +674,12 @@ struct zte_pond_ctx {
 	uint64_t next_led_poll_ms;
 	uint64_t next_led_own_check_ms;
 	uint64_t next_peers_sync_ms;
+	/* OMCI Reboot or CTC ResetONU, answered but not carried out yet */
+	uint64_t olt_reboot_due_ms;	/* 0 = none */
+	struct zte_olt_reboot_guard olt_reboot_guard;
+	bool pon_ever_up;
+	bool led_in_use_cached;
+	uint64_t next_led_in_use_ms;
 
 	/* Event ring */
 	struct zte_pond_event events[ZTE_MAX_EVENTS];
@@ -632,11 +723,16 @@ const struct zte_omci_table *zte_omci_get_table(const struct zte_pond_ctx *ctx,
 int zte_omci_handle_pdu(struct zte_pond_ctx *ctx, const uint8_t *rx,
 			size_t rx_len, uint8_t *tx, size_t tx_cap,
 			size_t *tx_len_out);
+void zte_olt_reboot_request(struct zte_pond_ctx *ctx);
+bool zte_olt_reboot_allowed(struct zte_olt_reboot_guard *g, uint64_t now_ms);
 size_t zte_omci_pop_avc_pdu(struct zte_pond_ctx *ctx, uint8_t dev_id,
 			    uint8_t *tx, size_t tx_cap);
 size_t zte_omci_pop_test_result_pdu(struct zte_pond_ctx *ctx,
 				    uint8_t *tx, size_t tx_cap);
 const char *zte_omci_me_name(uint16_t class_id);
+void zte_omci_set_iphost_current(struct zte_pond_ctx *ctx, uint16_t eid,
+				 const uint8_t ip[4], const uint8_t mask[4],
+				 const uint8_t gw[4]);
 const char *zte_omci_action_name(uint8_t action);
 
 /* OMCI flow graph & JSON status (omci_flow.c) */
@@ -645,6 +741,10 @@ uint32_t zte_pon_scan_subif_hash(const char *netdev);
 bool zte_pon_mc_flow_in_use(const struct zte_pond_ctx *ctx,
 			    const struct zte_pon_flow *f);
 void zte_omci_resolve_flows(struct zte_pond_ctx *ctx);
+void zte_omci_resolve_mgmt(const struct zte_pond_ctx *ctx,
+			   struct zte_mgmt_state *out);
+const char *zte_mgmt_vlan_to_str(uint8_t val);
+const char *zte_mgmt_mode_to_str(uint8_t mode);
 void zte_pond_format_status_json(const struct zte_pond_ctx *ctx,
 				 struct zte_strbuf *sb);
 void zte_pond_format_datapath_json(const struct zte_pond_ctx *ctx,

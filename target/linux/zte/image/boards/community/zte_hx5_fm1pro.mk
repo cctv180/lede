@@ -23,6 +23,7 @@
 
 define Device/zte_hx5_fm1pro
   $(Device/zte-xgpon-onu-nand-ubi)
+  BOARD_NAME := zte_hx5-fm1pro
   DEVICE_VENDOR := ZTE
   DEVICE_MODEL := ZXHN HX5-FM1Pro
   DEVICE_DTS := zx279132-zte-hx5-fm1pro
@@ -38,12 +39,12 @@ define Device/zte_hx5_fm1pro
 	kmod-mt7916-firmware \
 	wpad-openssl \
 	zte-wlan-caldata \
-	zte-meshd \
-	luci-app-zte-mesh
+	$(ZTE_WIFI_MESH_PACKAGES)
   # The board reports "zte,hx5-fm1pro" (own compatible first, like
-  # cmdc,hx5-9salite); platform.sh normalizes it onto the shared
-  # zte,g7615 flash plan. Deliberately NOT claiming zte,g7615 here to
-  # stay disjoint from the official Syzygy Device/zte_g7615 metadata.
+  # cmdc,hx5-9salite). BOARD_NAME is overridden to "zte_hx5-fm1pro" so
+  # sysupgrade-tar's sysupgrade-<board>/CONTROL matches nand_do_platform_check,
+  # while deliberately NOT claiming zte,g7615 here to stay disjoint from the
+  # official Syzygy Device/zte_g7615 metadata.
   SUPPORTED_DEVICES := zte,hx5-fm1pro
 endef
 TARGET_DEVICES += zte_hx5_fm1pro
