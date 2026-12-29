@@ -1,0 +1,104 @@
+Lean LEDE firmware build report
+Device: FiberHome HG5585F-CT
+Target: airoha/an7581
+Profile: fiberhome_hg5585f-ct
+Build date: 2026-12-29 UTC
+Builder: Cursor cloud agent bc-800e1af0-76e6-5157-ac8b-ea256a78eca0
+Branch: cursor/hg5585f-ct-lede-build-eca0
+
+IMPORTANT: A successful compile is not hardware boot validation.
+These images have not been flashed or booted on a physical HG5585F-CT.
+
+== Source ==
+Fork: https://github.com/cctv180/lede
+Upstream: https://github.com/coolsnowwolf/lede.git
+Upstream master SHA: 459a4afee815348081e923eef144f497245c17e4
+Upstream master timestamp: 2026-12-27 13:15:29 +0800
+Upstream master subject: ramips: restore Ethernet and Wi-Fi on Xiaomi CR660x (#14380)
+Sync method: fast-forward of isolated branch onto upstream/master
+Branch HEAD at compile time: 459a4afee815348081e923eef144f497245c17e4
+version.buildinfo: r8462+14-a5ab9ccd3
+Note: getver.sh reported r8462+14-a5ab9ccd3 because this isolated branch had no
+upstream tracking ref, so it compared against origin/master (cctv180/lede master
+at a5ab9ccd3). The compiled tree itself is coolsnowwolf/lede master 459a4afee.
+
+== Feeds (HEAD at feeds update) ==
+packages   c7d805936483bf951ca0a3b3cfbd8d7df13b9d40  2026-12-29 18:55:56 +0800  https://github.com/coolsnowwolf/packages.git
+luci       bc82b1029e48bfcf9891087b42b98eabadd0a2d1  2026-12-29 18:55:56 +0800  https://github.com/coolsnowwolf/luci.git (openwrt-25.12)
+routing    2d0f967bd6bd95d4c0d3c330e4713e79d75b4c54  2026-09-12 02:14:22 +0800  https://github.com/coolsnowwolf/routing.git
+telephony  d3bcb153813b1ff34b3dd0f1bf0dc913984f2921  2026-08-31 02:57:23 +0800  https://github.com/coolsnowwolf/telephony.git
+helloworld 4f44962619d7039bd2218d6c1bd6db14b9c354ff  2026-12-28 20:48:36 +0800  https://github.com/fw876/helloworld.git
+video      3a27d96d3b65355df0f25d5bd30d9795f477c717  2026-11-19 13:31:45 +0800  https://github.com/coolsnowwolf/video
+
+feeds.conf.default already had helloworld uncommented on latest upstream master.
+
+== Kernel ==
+CONFIG_LINUX_6_18=y
+Linux 6.18.71
+kernel package: 6.18.71~eb0ce8c69a03f43b7ce1285bfd5ea110-r1
+FIT kernel description: ARM64 OpenWrt Linux-6.18.71
+
+== Device packages kept enabled ==
+From target/linux/airoha/image/an7581.mk for fiberhome_hg5585f-ct:
+  kmod-gpio-button-hotplug kmod-leds-gpio kmod-usb3
+  kmod-airoha-paged-bosa kmod-airoha-xpon airoha-ponctl airoha-pond
+  kmod-mt7915e kmod-mt7916-firmware wpad-openssl
+  luci-app-pon fitblk nand-utils ubi-utils kmod-usb-ledtrig-usbport
+  kmod-phy-maxlinear
+
+== Firewall stack ==
+Requested initially: CONFIG_PACKAGE_firewall=y and iptables transparent proxy.
+Conflict: luci-app-pon is a required DEVICE_PACKAGE. It depends on
+luci-app-iptv and luci-app-pon-setup, both of which DEPEND on firewall4.
+package/network/config/firewall CONFLICTS with firewall4.
+Resolution:
+  CONFIG_PACKAGE_firewall is not set
+  CONFIG_PACKAGE_firewall4=y
+  CONFIG_PACKAGE_luci-app-ssr-plus_Nftables_Transparent_Proxy=y
+  CONFIG_PACKAGE_luci-app-ssr-plus_Iptables_Transparent_Proxy is not set
+Manifest firewall package: firewall4 - 2024.12.18~18fc0ead-r7
+iptables userspace packages remain present as Lean/ssr-plus dependencies,
+but the active UCI firewall is firewall4/nftables.
+
+== Requested plugin versions from manifest ==
+luci-app-ssr-plus - 198-r9
+mosdns - 5.3.4-r15
+luci-app-mosdns - 1.7.15-r1
+adguardhome - 0.107.79-r1
+luci-app-adguardhome - 26.363.39356~bc82b10
+luci-app-pon - 0.1.0-r13
+chinadns-ng - 2025.06.20-r1
+geo2txt - 1.0.1-r1
+kmod-airoha-xpon - 6.18.71-r77
+kmod-mt7915e - 6.18.71.2026.09.01~be5ce791-r2
+kmod-mt7916-firmware - 6.18.71.2026.09.01~be5ce791-r2
+
+Disabled as requested:
+  luci-app-vlmcsd, vlmcsd, luci-app-vsftpd, vsftpd, luci-app-nlbwmon, nlbwmon
+  qemu-ga and virtio-console-helper were not present for this target
+
+== Images ==
+openwrt-airoha-an7581-fiberhome_hg5585f-ct-squashfs-sysupgrade.itb
+  size: 52904214 bytes
+  sha256: 2bdc3a2ac1b526e03da68312c409c125f23baeacff5ae6feb96ce96f954d198f
+  file: Device Tree Blob version 17 (FIT)
+  dumpimage: FIT, kernel gzip Linux-6.18.71, FDT fiberhome_hg5585f-ct, rootfs 44953600 bytes
+
+openwrt-airoha-an7581-fiberhome_hg5585f-ct-initramfs-recovery.itb
+  size: 46661632 bytes
+  sha256: 44854643b6a854f3d8dcefaa9da01b489d869cca0c3f12232cea53915763aed6
+  file: Device Tree Blob version 17 (FIT)
+  dumpimage: FIT, kernel lzma Linux-6.18.71 with initrd, FDT fiberhome_hg5585f-ct
+
+== Build notes ==
+Host cc originally pointed at clang via update-alternatives; switched to gcc
+so host elfutils could link libstdc++.
+Rust host LLVM failed because parent git remotes contained credentials;
+the rustc unpack dir was given an isolated dummy git repo for the build only.
+Download check: no files under 1024 bytes in dl/.
+make -j$(nproc) completed with BUILD_EXIT:0.
+
+== Isolation ==
+Did not touch cursor/sync-upstream-build-a977 or PR #1.
+Did not force-push.
+Did not open a PR against coolsnowwolf/lede.
