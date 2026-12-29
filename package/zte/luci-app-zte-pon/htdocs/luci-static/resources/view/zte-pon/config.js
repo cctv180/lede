@@ -357,7 +357,7 @@ return view.extend({
 		var ponName = (netdevs.pon && netdevs.pon.name) || 'pon';
 		var supportedModes = resolveSupportedPonModes(this.statusData);
 		var dualBob = api.flagOn(caps.dual_bob);
-		var defaultMode = clampSupportedPonMode('xgpon', supportedModes);
+		var defaultMode = clampSupportedPonMode(dualBob ? 'gpon' : 'xgpon', supportedModes);
 		var rawSavedMode = uci.get('pon', 'main', 'mode');
 		var normSavedMode = normalizePonMode(rawSavedMode);
 		var hasUnsupportedSavedMode = !!(normSavedMode && supportedModes.indexOf(normSavedMode) === -1);
@@ -391,8 +391,8 @@ return view.extend({
 
 		/* Tab 1: Link & Hardware */
 		o = s.taboption('general', form.Flag, 'enabled', _('PON Optical Master Switch'),
-			_('Default off. When disabled, the optical TX laser stays off across reboots and zte-pond is not started. Enable and click Save & Apply to bring up the optical link.'));
-		o.default = '0';
+			_('Default on. When disabled, the optical TX laser stays off across reboots and zte-pond is not started. Toggle and click Save & Apply to apply changes.'));
+		o.default = '1';
 		o.rmempty = false;
 
 		o = s.taboption('general', form.ListValue, 'mode', _('PON Operating Mode'), modeDesc);
@@ -696,6 +696,17 @@ return view.extend({
 		o.value('auto', _('Auto (Admit While Received)'));
 		o.value('on', _('On (Always Admit)'));
 		o.value('off', _('Off (Never Admit)'));
+		o.default = 'auto';
+		o.rmempty = true;
+
+		o = s.taboption('advanced', form.ListValue, 'mgmt_vlan', _('FTTR Management VLAN'),
+			_('Management VLAN provisioned by the FTTR master over OMCI. Auto accepts it only with pon.main.fttr_slave = 1. When accepted, interface pon_mgmt comes up on pon.VID for SSH and LuCI, separate from the user LAN. Any OLT also accepts an operator OLT\'s management VLAN and starts a DHCP client on it.'));
+		o.depends('mode', 'gpon');
+		o.depends('mode', 'xgpon');
+		o.depends('mode', 'xgspon');
+		o.value('auto', _('Auto (ZWRT FTTR Master and fttr_slave = 1)'));
+		o.value('off', _('Off (Ignore)'));
+		o.value('any', _('Any OLT'));
 		o.default = 'auto';
 		o.rmempty = true;
 

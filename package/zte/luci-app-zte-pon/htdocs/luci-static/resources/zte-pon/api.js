@@ -279,10 +279,11 @@ function downloadTmpFile(tmpPath, filename) {
 
 function notify(type, message) {
 	var t = type || 'info';
+	var textNode = E('p', {}, [ String(message == null ? '' : message) ]);
 	if (t === 'info' || t === 'notice' || t === 'success')
-		ui.addTimeLimitedNotification(null, E('p', {}, message), 3500, 'notice');
+		ui.addTimeLimitedNotification(null, textNode, 3500, 'notice');
 	else
-		ui.addNotification(null, E('p', {}, message), t);
+		ui.addNotification(null, textNode, t);
 }
 
 function flagOn(v) {
@@ -422,8 +423,8 @@ function renderDdmGauge(kind, rawVal) {
 			tone = 'warn';
 			badge = _('Marginal');
 		} else {
-			tone = 'err';
-			badge = (kind === 'rx' && num <= -35) ? _('No Signal') : _('Alert');
+			tone = (kind === 'tx' && num <= -35) ? 'muted' : 'err';
+			badge = (kind === 'rx' && num <= -35) ? _('No Signal') : ((kind === 'tx' && num <= -35) ? _('OFF') : _('Alert'));
 		}
 	}
 
@@ -459,7 +460,7 @@ function renderDdmGauge(kind, rawVal) {
 }
 
 function pill(tone, text) {
-	return E('span', { 'class': 'zpon-pill zpon-pill-' + tone }, text);
+	return E('span', { 'class': 'zpon-pill zpon-pill-' + tone }, [ String(text == null ? '' : text) ]);
 }
 
 return baseclass.extend({

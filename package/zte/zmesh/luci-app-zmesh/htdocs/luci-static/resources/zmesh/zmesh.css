@@ -652,6 +652,49 @@ body.dark .zmesh-modal {
 	margin: 0;
 }
 
+
+/* Keep node-detail actions reachable while the client list scrolls */
+#modal_overlay > .modal.zmesh-node-detail-modal {
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100vh - 5em);
+	overflow: hidden;
+}
+
+#modal_overlay > .modal.zmesh-node-detail-modal > h4 {
+	flex: 0 0 auto;
+}
+
+.zmesh-node-detail-modal .zmesh-modal {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.zmesh-node-detail-modal .zmesh-node-detail-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.zmesh-node-detail-modal .zmesh-modal > .button-row {
+	flex: 0 0 auto;
+	padding-top: 10px;
+	padding-bottom: 2px;
+	border-top: 1px solid var(--zmesh-border);
+	background: transparent;
+}
+
+@media (max-width: 640px) {
+	#modal_overlay > .modal.zmesh-node-detail-modal {
+		margin: 1em auto;
+		max-height: calc(100vh - 2em);
+	}
+}
+
 @media (max-width: 640px) {
 	.zmesh-card {
 		padding: 14px;
@@ -661,4 +704,39 @@ body.dark .zmesh-modal {
 		grid-template-columns: 1fr;
 		gap: 5px;
 	}
+}
+
+.zmesh-roam-kpis {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+	gap: 10px;
+	margin-top: 8px;
+}
+
+.zmesh-roam-kpi {
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1px solid var(--zmesh-border, rgba(148, 163, 184, 0.24));
+	background: var(--zmesh-surface-alt, rgba(148, 163, 184, 0.06));
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.zmesh-roam-kpi-label {
+	font-size: 12px;
+	color: var(--zmesh-muted, #64748b);
+	font-weight: 500;
+}
+
+.zmesh-roam-kpi-val {
+	font-size: 15px;
+	font-weight: 700;
+	font-family: var(--zmesh-mono, monospace);
+}
+
+.zmesh-roam-kpi-note {
+	font-size: 11.5px;
+	color: var(--zmesh-muted, #64748b);
+	line-height: 1.4;
 }

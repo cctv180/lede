@@ -78,8 +78,8 @@ return view.extend({
 			bandControls[k] = { lv: lvSel, dbm: dbmIn };
 			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, [
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;' }, [
-					E('strong', {}, bandLabel + (' ' + _('Band'))),
-					E('span', { 'class': 'zmesh-sub' }, (_('Current:') + ' ') + livePwr + (r.channel ? ((' ' + _('· Ch') + ' ') + r.channel) : ''))
+					E('strong', {}, [ bandLabel + (' ' + _('Band')) ]),
+					E('span', { 'class': 'zmesh-sub' }, [ (_('Current:') + ' ') + livePwr + (r.channel ? ((' ' + _('· Ch') + ' ') + r.channel) : '') ])
 				]),
 				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('TX Power Level')), lvSel ]),
 				dbmIn ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Custom TX Power (dBm)')), dbmIn ]) : ''
@@ -130,7 +130,7 @@ return view.extend({
 			}
 		}, _('Apply Adjustment'));
 
-		ui.showModal((_('Signal Tuning —') + ' ') + (node.alias || node.hostname || node.node_id), [
+		ui.showModal([ (_('Signal Tuning —') + ' ') + (node.alias || node.hostname || node.node_id) ], [
 			E('div', { 'class': 'zmesh-modal' }, [
 				errEl,
 				E('div', { 'class': 'zmesh-sub', 'style': 'margin-bottom:6px;' },
@@ -170,7 +170,7 @@ return view.extend({
 
 			var curChOv = curOv[k + '_channel'] || '';
 			var chOpts = [
-				E('option', { 'value': '', 'selected': !curChOv ? 'selected' : null }, _('Follow Global / Keep Current (') + (r.channel || 'auto') + ')')
+				E('option', { 'value': '', 'selected': !curChOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.channel || 'auto') + ')' ])
 			];
 			var seenCh = {};
 			(r.supported_channels || [ 'auto' ]).forEach(function(ch) {
@@ -179,26 +179,26 @@ return view.extend({
 					return;
 				seenCh[cs] = true;
 				chOpts.push(E('option', { 'value': cs, 'selected': String(curChOv) === cs ? 'selected' : null },
-					cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs)));
+					[ cs === 'auto' ? _('Auto Optimal (Auto)') : ((_('Channel') + ' ') + cs) ]));
 			});
 			var chSel = E('select', { 'class': 'zmesh-select' }, chOpts);
 
 			var curHtOv = curOv[k + '_htmode'] || '';
 			var htOpts = [
-				E('option', { 'value': '', 'selected': !curHtOv ? 'selected' : null }, _('Follow Global / Keep Current (') + (r.htmode || 'HE80') + ')')
+				E('option', { 'value': '', 'selected': !curHtOv ? 'selected' : null }, [ _('Follow Global / Keep Current (') + (r.htmode || 'HE80') + ')' ])
 			];
 			(r.supported_htmodes || [ r.htmode ]).forEach(function(ht) {
 				if (!ht)
 					return;
 				htOpts.push(E('option', { 'value': ht, 'selected': curHtOv === ht ? 'selected' : null },
-					ht === 'auto' ? _('Auto Bandwidth (Auto)') : ht));
+					[ ht === 'auto' ? _('Auto Bandwidth (Auto)') : ht ]));
 			});
 			var htSel = E('select', { 'class': 'zmesh-select' }, htOpts);
 
 			var pwrDefTxt = r.txpower_label ? r.txpower_label : ((r.txpower && Number(r.txpower) > 0) ? (r.txpower + ' dBm') : _('Auto Power'));
 			var curLv = curOv[k + '_power_level'] || (isTp ? (r.power_level || '') : '');
 			var pwrLvSel = isTp ? E('select', { 'class': 'zmesh-select' }, [
-				E('option', { 'value': '', 'selected': !curLv ? 'selected' : null }, _('Default (') + pwrDefTxt + ')'),
+				E('option', { 'value': '', 'selected': !curLv ? 'selected' : null }, [ _('Default (') + pwrDefTxt + ')' ]),
 				E('option', { 'value': 'high', 'selected': curLv === 'high' ? 'selected' : null }, _('High (Max Coverage)')),
 				E('option', { 'value': 'middle', 'selected': curLv === 'middle' ? 'selected' : null }, _('Medium')),
 				E('option', { 'value': 'low', 'selected': curLv === 'low' ? 'selected' : null }, _('Low (Reduce Overlap)'))
@@ -208,7 +208,7 @@ return view.extend({
 
 			bandControls[k] = { dis: disChk, ch: chSel, ht: htSel, pwr: pwrIn, lv: pwrLvSel, bi: biIn };
 			return E('div', { 'class': 'zmesh-node-card', 'style': 'margin-top:8px;' }, [
-				E('strong', {}, bandLabel + (' ' + _('Band'))),
+				E('strong', {}, [ bandLabel + (' ' + _('Band')) ]),
 				!is1905 ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Disable Radio Band')), disChk ]) : '',
 				E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel')), chSel ]),
 				(!is1905 || isTp || node.proto === 'zte-1905') ? E('div', { 'class': 'zmesh-row' }, [ E('label', {}, _('Channel Width')), htSel ]) : '',
@@ -266,7 +266,7 @@ return view.extend({
 
 		var modalTitle = isExtAp ? (_('Edit Node Alias —') + ' ') : (_('Node Settings —') + ' ');
 
-		ui.showModal(modalTitle + (node.alias || node.hostname || node.node_id), [
+		ui.showModal([ modalTitle + (node.alias || node.hostname || node.node_id) ], [
 			E('div', { 'class': 'zmesh-modal' }, [
 				errEl,
 				E('div', { 'class': 'zmesh-form' }, [
@@ -475,12 +475,12 @@ return view.extend({
 			});
 		});
 
-		ui.showModal((_('Node Firmware Upgrade —') + ' ') + dispName, [
+		ui.showModal([ (_('Node Firmware Upgrade —') + ' ') + dispName ], [
 			E('div', { 'class': 'zmesh-modal' }, [
 				E('div', { 'class': 'zmesh-node-card', 'style': 'margin-bottom:10px;' }, [
-					E('div', { 'class': 'zmesh-sub' }, (_('Target Node:') + ' ') + dispName + ' (' + (node.oem_name || node.model || '-') + ')'),
-					E('div', { 'class': 'zmesh-sub' }, _('Current Firmware:') + ' ' + (node.fw_ver || '-') + '  ·  ' + _('IP:') + ' ' + (node.ip || '-')),
-					E('div', { 'class': 'zmesh-sub' }, (_('Upgrade Method:') + ' ') + (isTp ? _('TP-Link EasyMesh Local HTTP Flash Channel') : (isLocal ? _('Local ZMesh Sysupgrade') : _('Remote ZMesh Agent Sysupgrade'))))
+					E('div', { 'class': 'zmesh-sub' }, [ (_('Target Node:') + ' ') + dispName + ' (' + (node.oem_name || node.model || '-') + ')' ]),
+					E('div', { 'class': 'zmesh-sub' }, [ _('Current Firmware:') + ' ' + (node.fw_ver || '-') + '  ·  ' + _('IP:') + ' ' + (node.ip || '-') ]),
+					E('div', { 'class': 'zmesh-sub' }, [ (_('Upgrade Method:') + ' ') + (isTp ? _('TP-Link EasyMesh Local HTTP Flash Channel') : (isLocal ? _('Local ZMesh Sysupgrade') : _('Remote ZMesh Agent Sysupgrade'))) ])
 				]),
 				E('div', { 'class': 'zmesh-form' }, [
 					E('div', { 'class': 'zmesh-row' }, [
@@ -515,10 +515,10 @@ return view.extend({
 			node_id: node ? node.node_id : ''
 		}).then(function(r) {
 			if (r && r.ok === false) {
-				ui.addTimeLimitedNotification(null, E('p', {}, r.error || _('%s failed').format(label)), 4000, 'danger');
+				ui.addTimeLimitedNotification(null, E('p', {}, [ String(r.error || _('%s failed').format(label)) ]), 4000, 'danger');
 				return r;
 			}
-			ui.addTimeLimitedNotification(null, E('p', {}, (_('Executed:') + ' ') + label), 2500, 'notice');
+			ui.addTimeLimitedNotification(null, E('p', {}, [ (_('Executed:') + ' ') + label ]), 2500, 'notice');
 			self.reloadView(container);
 			return r;
 		});
@@ -544,7 +544,7 @@ return view.extend({
 			var isFttr = !!(n.fttr_merged || n.is_fttr_onu || n.backhaul_type === 'fttr');
 			var bhTone = !isOnline ? 'muted' : (isFttr ? 'accent' : (n.backhaul_type === 'wired' ? 'ok' : 'purple'));
 			var badges = [
-				isLocal ? api.pill('accent', n.role === 'master' ? _('Wired Controller') : _('Controller')) : api.pill(bhTone, api.backhaulLabel(n.backhaul_type)),
+				isLocal ? api.pill('accent', api.roleLabel(n.role)) : api.pill(bhTone, api.backhaulLabel(n.backhaul_type)),
 				api.pill('muted', api.protoTag(n))
 			];
 			if (isFttr && n.onu_rx_dbm !== undefined && n.onu_rx_dbm !== null) {
@@ -717,18 +717,18 @@ return view.extend({
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;' }, [
 					E('div', { 'style': 'display:flex;align-items:center;gap:7px;min-width:0;' }, [
 						E('span', { 'class': dotCls, 'title': n.blocked ? _('Isolated') : (isOnline ? _('Online') : _('Offline')) }),
-						E('strong', { 'style': 'font-size:14.5px;' }, dispName)
+						E('strong', { 'style': 'font-size:14.5px;' }, [ String(dispName) ])
 					]),
 					E('div', { 'style': 'display:flex;gap:5px;flex-wrap:wrap;' }, badges)
 				]),
-				E('div', { 'class': 'zmesh-sub' },
+				E('div', { 'class': 'zmesh-sub' }, [
 					(_('Model:') + ' ') + (n.oem_name || n.model || '-') +
 					(' ' + _('· IP:') + ' ') + (n.ip || '-') +
 					fwStatus +
-					ledStatus),
+					ledStatus ]),
 				portStrip,
-				fttrMetaLine ? E('div', { 'class': 'zmesh-sub', 'style': 'font-family:var(--zmesh-mono);' }, fttrMetaLine) : '',
-				E('div', { 'style': 'font-size:12.2px;font-family:var(--zmesh-mono);' }, detailLine),
+				fttrMetaLine ? E('div', { 'class': 'zmesh-sub', 'style': 'font-family:var(--zmesh-mono);' }, [ String(fttrMetaLine) ]) : '',
+				E('div', { 'style': 'font-size:12.2px;font-family:var(--zmesh-mono);' }, [ String(detailLine) ]),
 				E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;' }, actions)
 			]);
 		});
